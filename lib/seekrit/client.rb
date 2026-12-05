@@ -62,9 +62,9 @@ module Seekrit
 
     def fetch
       uri = URI("#{@api_url}/v1/resolve")
-      unless @with.empty?
-        uri.query = URI.encode_www_form(@with.sort.map { |group, env| ["with", "#{group}:#{env}"] })
-      end
+      params = @with.sort.map { |group, env| ["with", "#{group}:#{env}"] }
+      params << ["grants", "ml-kem-1024"] if @key.upgraded?
+      uri.query = URI.encode_www_form(params) unless params.empty?
 
       request = Net::HTTP::Get.new(uri)
       request["authorization"] = "Bearer #{@token}"

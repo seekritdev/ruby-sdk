@@ -33,6 +33,19 @@ check("materialize matches expected") do
   assert_equal(VECTORS["expectedManagedValues"], merged)
 end
 
+check("mixed grants and authenticated environment scope") do
+  mixed = JSON.parse(File.read(File.expand_path("../testdata/ml-kem-1024.json", __dir__)))
+  recipient = Seekrit::Crypto::TokenKey.parse(mixed["token"])
+  assert_equal("postgres://group/db|from-mlkem-branch", Seekrit::Crypto.materialize(mixed["resolve"], recipient)["RESULT"])
+  mixed["resolve"]["scope"]["orgId"] += "x"
+  begin
+    Seekrit::Crypto.materialize(mixed["resolve"], recipient)
+    raise "changed organization was accepted"
+  rescue Seekrit::CryptoError
+    # The grant authenticates its organization.
+  end
+end
+
 check("app layer wins over group") do
   merged = Seekrit::Crypto.materialize(VECTORS["resolve"], key)
   assert_equal("from-app", merged["SHARED"])

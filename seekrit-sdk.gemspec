@@ -10,7 +10,7 @@ Gem::Specification.new do |spec|
     Read-path SDK for seekrit, the zero-knowledge secrets manager. Authenticate
     with a service token, resolve your environment, and get decrypted secrets —
     the API only ever returns ciphertext; decryption happens in your process.
-    Uses only the Ruby standard library (openssl, net/http, json). Optional Rails
+    Upgraded tokens use the bundled WebAssembly reader in-process. Optional Rails
     integration included. Require as "seekrit" or "seekrit/sdk"; the module is
     Seekrit.
   DESC
@@ -27,6 +27,7 @@ Gem::Specification.new do |spec|
     "rubygems_mfa_required" => "true"
   }
 
-  spec.files = Dir["lib/**/*.rb", "testdata/vectors.json", "README.md", "LICENSE"]
+  spec.add_dependency "wasmtime", ">= 14", "< 51"
+  spec.files = Dir["lib/**/*.rb", "lib/seekrit/resolve.wasm", "testdata/*.json", "README.md", "LICENSE"]
   spec.require_paths = ["lib"]
 end

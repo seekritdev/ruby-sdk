@@ -23,9 +23,14 @@ module Seekrit
     # Only the first two underscores are separators; the key segment may contain "_".
     TOKEN_RE = /\A(skt_[0-9A-Za-z]+)_(?:v2\.[A-Za-z0-9_-]{43}\.)?([A-Za-z0-9_-]+)\z/.freeze
 
+    UPGRADED = /\A(skt_[0-9A-Za-z]+)_v3\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]{85}[AQgw])\z/.freeze
+
     module_function
 
     def service_token_auth(token)
+      upgraded = UPGRADED.match(token)
+      return "#{upgraded[1]}_v2.#{upgraded[2]}" if upgraded
+
       match = /\A(skt_[0-9A-Za-z]+_v2\.[A-Za-z0-9_-]{43})(?:\.[A-Za-z0-9_-]+)?\z/.match(token)
       raise CryptoError, "a v2 service token is required for API access; replace legacy tokens in the dashboard" unless match
 
@@ -88,12 +93,31 @@ module Seekrit
     class TokenKey
       attr_reader :token_id
 
-      def initialize(token_id, ec_key)
+      def initialize(token_id, ec_key, seed = nil)
+        @seed = seed
         @token_id = token_id
         @ec_key = ec_key
       end
 
+      def upgraded?
+        !@seed.nil?
+      end
+
+      def inspect
+        "#<Seekrit::TokenKey #{@token_id}>"
+      end
+
+      def unwrap_grants(org_id, grants)
+        return [] if grants.empty?
+        raise CryptoError, "an upgraded service token is required for this grant" unless upgraded?
+
+        require_relative "post_quantum"
+        PostQuantum.unwrap_grants(@token_id, @seed, org_id, grants)
+      end
+
       def self.parse(token)
+        upgraded = Crypto::UPGRADED.match(token)
+        token = "#{upgraded[1]}_v2.#{upgraded[2]}.#{upgraded[3]}" if upgraded
         match = Crypto::TOKEN_RE.match(token)
         raise CryptoError, "not a valid seekrit service token" unless match
 
@@ -110,7 +134,7 @@ module Seekrit
             raise CryptoError, "service token private key is corrupted"
           end
         end
-        new(match[1], ec_key)
+        new(match[1], ec_key, upgraded && upgraded[4])
       end
 
       # Recover a 32-byte environment DEK from a wd1. blob.
@@ -158,9 +182,17 @@ module Seekrit
     # reference sees whichever layer won the name). Pass interpolate: false to
     # get the stored text instead.
     def materialize(resolve_response, key, interpolate: true)
+      layers = resolve_response.fetch("layers")
+      grants = layers.reject { |layer| layer.fetch("keyGeneration", "legacy") == "legacy" }
+      upgraded_keys = key.unwrap_grants(resolve_response.dig("scope", "orgId"), grants).each
       merged = {}
-      resolve_response["layers"].each do |layer|
-        dek = key.unwrap_dek(layer["wrappedDek"])
+      layers.each do |layer|
+        dek = if layer.fetch("keyGeneration", "legacy") == "legacy"
+                raise CryptoError, "invalid legacy grant recipient" unless layer["recipient"].nil?
+                key.unwrap_dek(layer["wrappedDek"])
+              else
+                upgraded_keys.next
+              end
         env_id = layer["environmentId"]
         layer["secrets"].each do |secret|
           merged[secret["name"]] = decrypt_secret(dek, secret["ciphertext"], secret_aad(env_id, secret["name"]))
