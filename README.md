@@ -21,7 +21,7 @@ Or in a Gemfile:
 gem "seekrit-sdk"
 ```
 
-Requires Ruby 3.0+. Wasmtime unwraps upgraded environment keys in process. Ruby's OpenSSL library decrypts the secret values in every environment.
+Requires Ruby 3.3+. Wasmtime unwraps upgraded environment keys in process. Ruby's OpenSSL library decrypts the secret values in every environment.
 
 ## Usage
 
